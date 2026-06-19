@@ -30,11 +30,17 @@ class EventFactory extends Factory
             'payload' => [
                 'name' => ucwords(fake()->words(3, true)),
                 'category' => $type,
+                'description' => fake()->sentence(14),
                 'venue' => ['name' => fake()->company(), 'capacity' => fake()->numberBetween(20, 50000)],
                 'location' => ['lat' => $lat, 'lng' => $lng],
                 'schedule' => ['starts_at' => $startsAt, 'ends_at' => $startsAt + 7200],
                 'pricing' => ['currency' => 'USD', 'min_price' => fake()->randomFloat(2, 0, 250)],
             ],
+            'images' => fake()->randomElements([
+                '/images/events/dummy-1.svg',
+                '/images/events/dummy-2.svg',
+                '/images/events/dummy-3.svg',
+            ], 2),
         ];
     }
 }

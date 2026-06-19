@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+    <title id="title">Conference placeholder</title>
+    <desc id="desc">Abstract modern conference hall.</desc>
+    <defs>
+        <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0%" stop-color="#0f766e"/>
+            <stop offset="50%" stop-color="#0891b2"/>
+            <stop offset="100%" stop-color="#0f172a"/>
+        </linearGradient>
+    </defs>
+    <rect width="1200" height="800" fill="url(#bg)"/>
+    <rect x="150" y="180" width="900" height="420" rx="42" fill="#ecfeff" opacity=".14"/>
+    <rect x="250" y="260" width="700" height="250" rx="28" fill="#0f172a" opacity=".65"/>
+    <circle cx="390" cy="620" r="42" fill="#a5f3fc"/>
+    <circle cx="520" cy="620" r="42" fill="#99f6e4"/>
+    <circle cx="650" cy="620" r="42" fill="#bae6fd"/>
+    <circle cx="780" cy="620" r="42" fill="#ccfbf1"/>
+    <path d="M320 430 470 330 590 405 740 300 890 430" fill="none" stroke="#67e8f9" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="80" y="120" fill="#ecfeff" font-family="Arial, sans-serif" font-size="54" font-weight="700">Modern Meetup</text>
+</svg>

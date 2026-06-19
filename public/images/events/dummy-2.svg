@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+    <title id="title">Outdoor festival placeholder</title>
+    <desc id="desc">Abstract sunset festival stage.</desc>
+    <defs>
+        <linearGradient id="sky" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stop-color="#f97316"/>
+            <stop offset="55%" stop-color="#fb7185"/>
+            <stop offset="100%" stop-color="#111827"/>
+        </linearGradient>
+    </defs>
+    <rect width="1200" height="800" fill="url(#sky)"/>
+    <circle cx="880" cy="170" r="120" fill="#fde68a" opacity=".9"/>
+    <path d="M0 580 C230 500 420 640 620 560 C820 480 950 560 1200 500 L1200 800 L0 800Z" fill="#020617" opacity=".7"/>
+    <rect x="330" y="390" width="540" height="210" rx="24" fill="#111827"/>
+    <path d="M300 390 600 235 900 390Z" fill="#1f2937"/>
+    <rect x="410" y="450" width="380" height="80" rx="40" fill="#facc15" opacity=".85"/>
+    <text x="80" y="120" fill="#fff7ed" font-family="Arial, sans-serif" font-size="54" font-weight="700">Festival Night</text>
+</svg>

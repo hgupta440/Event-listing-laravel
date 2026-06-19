@@ -23,6 +23,12 @@ class EventSeeder extends Seeder
 
     private const STATUSES = ['draft', 'published', 'cancelled', 'sold_out'];
 
+    private const DUMMY_IMAGES = [
+        '/images/events/dummy-1.svg',
+        '/images/events/dummy-2.svg',
+        '/images/events/dummy-3.svg',
+    ];
+
     private const NAME_ADJECTIVES = ['Annual', 'Global', 'Summer', 'Winter', 'Underground', 'Open', 'International', 'Live', 'Midnight', 'Sunset', 'Urban', 'Indie', 'Grand', 'Pop-up', 'Virtual'];
 
     private const NAME_THEMES = ['Synthwave', 'Founders', 'Jazz', 'Tech', 'Food & Wine', 'Yoga', 'Startup', 'Design', 'Climate', 'Gaming', 'Film', 'Book', 'Marathon', 'Comedy', 'Art'];
@@ -147,6 +153,7 @@ class EventSeeder extends Seeder
                     'latitude' => $latitude,
                     'longitude' => $longitude,
                     'payload' => $payload,
+                    'images' => json_encode($this->dummyImages($done + $i)),
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
@@ -252,6 +259,19 @@ class EventSeeder extends Seeder
         return $a[array_rand($a)].' '.$b[array_rand($b)];
     }
 
+    /**
+     * @return array<int, string>
+     */
+    private function dummyImages(int $index): array
+    {
+        $offset = $index % count(self::DUMMY_IMAGES);
+
+        return [
+            self::DUMMY_IMAGES[$offset],
+            self::DUMMY_IMAGES[($offset + 1) % count(self::DUMMY_IMAGES)],
+        ];
+    }
+
     private function escape(string $value): string
     {
         return str_replace(['\\', '"'], ['\\\\', '\\"'], $value);
@@ -260,8 +280,8 @@ class EventSeeder extends Seeder
     private function uuidv4(): string
     {
         $data = random_bytes(16);
-        $data[6] = chr((ord($data[6]) & 0x0f) | 0x40);
-        $data[8] = chr((ord($data[8]) & 0x3f) | 0x80);
+        $data[6] = chr((ord($data[6]) & 0x0F) | 0x40);
+        $data[8] = chr((ord($data[8]) & 0x3F) | 0x80);
 
         return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
     }

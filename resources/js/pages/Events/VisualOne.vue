@@ -32,7 +32,7 @@ const props = defineProps<{
     locations: EventFilterOption[];
 }>();
 
-const browser = useEventVisualBrowser('/events-visual-1/data', props.filters);
+const browser = useEventVisualBrowser(props.filters);
 const selectedEvent = ref<EventVisualItem | null>(null);
 const registering = ref(false);
 const registrationMessage = ref('');
@@ -157,6 +157,17 @@ onBeforeUnmount(() => observer?.disconnect());
                             class="grid content-end gap-3 rounded-2xl bg-muted/50 p-4"
                             @submit.prevent="browser.applyFilters"
                         >
+                            <div class="space-y-1.5">
+                                <Label for="visual-one-search"
+                                    >Event name</Label
+                                >
+                                <Input
+                                    id="visual-one-search"
+                                    v-model="browser.filters.search"
+                                    type="search"
+                                    placeholder="Search event name"
+                                />
+                            </div>
                             <div class="grid gap-3 sm:grid-cols-2">
                                 <div class="space-y-1.5">
                                     <Label for="visual-one-from">From</Label>
@@ -340,7 +351,26 @@ onBeforeUnmount(() => observer?.disconnect());
                     </DialogDescription>
                 </DialogHeader>
 
-                <form class="space-y-4" @submit.prevent="registerInterest">
+                <div
+                    v-if="registrationMessage"
+                    class="flex flex-col items-center gap-3 rounded-xl bg-primary/10 p-6 text-center"
+                >
+                    <span
+                        class="flex size-12 items-center justify-center rounded-full bg-primary text-xl font-semibold text-primary-foreground"
+                        aria-hidden="true"
+                    >
+                        ✓
+                    </span>
+                    <p class="text-base font-medium text-primary">
+                        {{ registrationMessage }}
+                    </p>
+                </div>
+
+                <form
+                    v-else
+                    class="space-y-4"
+                    @submit.prevent="registerInterest"
+                >
                     <div class="space-y-1.5">
                         <Label for="visual-one-name">Name</Label>
                         <Input
@@ -360,12 +390,6 @@ onBeforeUnmount(() => observer?.disconnect());
                             maxlength="255"
                         />
                     </div>
-                    <p
-                        v-if="registrationMessage"
-                        class="rounded-md bg-primary/10 p-3 text-sm text-primary"
-                    >
-                        {{ registrationMessage }}
-                    </p>
                     <p
                         v-if="registrationError"
                         class="rounded-md bg-destructive/10 p-3 text-sm text-destructive"

@@ -24,6 +24,10 @@ it('returns a json page of events with load stats for lazy loading', function ()
         'created_time' => 1_700_000_000,
         'latitude' => 40.7128,
         'longitude' => -74.0060,
+        'payload' => [
+            'name' => 'Morning Jazz Festival',
+            'start_at' => ['timestamp' => 1_704_110_400],
+        ],
     ]);
 
     $this->getJson(route('events.data'))
@@ -38,7 +42,10 @@ it('returns a json page of events with load stats for lazy loading', function ()
         ->assertJsonPath('total', 1)
         ->assertJsonPath('data.0.type', 'concert')
         ->assertJsonPath('data.0.created_time', 1_700_000_000)
-        ->assertJsonPath('data.0.latitude', 40.7128)
+        ->assertJsonPath('data.0.starts_at.timestamp', 1_704_110_400)
+        ->assertJsonPath('data.0.starts_at.date', 'Jan 1, 2024')
+        ->assertJsonPath('data.0.starts_at.time', '7:00 AM EST')
+        ->assertJsonPath('data.0.location.coordinates.latitude', 40.7128)
         ->assertJsonPath('data.0.user.name', 'Ada Lovelace');
 });
 

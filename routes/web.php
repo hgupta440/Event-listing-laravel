@@ -8,14 +8,13 @@ use Illuminate\Support\Facades\Route;
 Route::redirect('/', '/events')->name('home');
 
 Route::get('events', [EventController::class, 'index'])->name('events.index');
-Route::get('events/data', [EventController::class, 'data'])->name('events.data');
+Route::get('events/data', [EventVisualController::class, 'data'])->name('events.data');
+Route::get('events/data/calendar', [EventVisualController::class, 'calendarData'])->name('events.data.calendar');
 Route::post('events/{event}/attendees', [EventAttendeeController::class, 'store'])->name('events.attendees.store');
 Route::get('events/{event}', [EventController::class, 'show'])->name('events.show');
 
 Route::get('events-visual-1', [EventVisualController::class, 'visualOne'])->name('events.visual1');
-Route::get('events-visual-1/data', [EventVisualController::class, 'data'])->name('events.visual1.data');
 Route::get('events-visual-2', [EventVisualController::class, 'visualTwo'])->name('events.visual2');
-Route::get('events-visual-2/data', [EventVisualController::class, 'data'])->name('events.visual2.data');
 
 Route::inertia('dashboard', 'Dashboard')->name('dashboard');
 

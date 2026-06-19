@@ -3,14 +3,8 @@ import { Head, Link } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-
-interface EventRow {
-    id: string;
-    type: string;
-    status: string;
-    created_time: number | null;
-    user: { id: number; name: string } | null;
-}
+import { badgeVariant, fetchEventList } from './visual';
+import type { EventVisualItem } from './visual';
 
 const props = defineProps<{
     filters: { status: string | null; from: string };
@@ -22,7 +16,7 @@ const form = reactive({
     from: props.filters.from ?? '',
 });
 
-const rows = ref<EventRow[]>([]);
+const rows = ref<EventVisualItem[]>([]);
 const page = ref(0);
 const lastPage = ref<number | null>(null);
 const total = ref<number | null>(null);
@@ -53,21 +47,12 @@ async function loadMore() {
 
     loading.value = true;
 
-    const params = new URLSearchParams({ page: String(page.value + 1) });
-
-    if (form.status) {
-        params.set('status', form.status);
-    }
-
-    if (form.from) {
-        params.set('from', form.from);
-    }
-
     try {
-        const response = await fetch(`/events/data?${params.toString()}`, {
-            headers: { Accept: 'application/json' },
+        const payload = await fetchEventList({
+            status: form.status,
+            from: form.from,
+            page: page.value + 1,
         });
-        const payload = await response.json();
 
         rows.value.push(...payload.data);
         page.value = payload.current_page;
@@ -91,19 +76,6 @@ function applyFilters() {
     hasLoadedOnce.value = false;
     loadMore();
 }
-
-const statusVariant = (status: string) => {
-    switch (status) {
-        case 'published':
-            return 'default';
-        case 'cancelled':
-            return 'destructive';
-        case 'sold_out':
-            return 'secondary';
-        default:
-            return 'outline';
-    }
-};
 
 onMounted(() => {
     observer = new IntersectionObserver(
@@ -193,7 +165,7 @@ onBeforeUnmount(() => observer?.disconnect());
                         </td>
                         <td class="px-3 py-2">{{ event.type }}</td>
                         <td class="px-3 py-2">
-                            <Badge :variant="statusVariant(event.status)">{{
+                            <Badge :variant="badgeVariant(event.status)">{{
                                 event.status
                             }}</Badge>
                         </td>

@@ -1,69 +1,24 @@
 import { computed, reactive, ref } from 'vue';
+import { fetchEventList } from '@/services/events';
+import type { EventVisualFilters, EventVisualItem } from '@/services/events';
 
-export interface EventFilterOption {
-    slug: string;
-    label: string;
-}
+export {
+    fetchEventCalendar,
+    fetchEventList,
+    submitAttendance,
+} from '@/services/events';
+export type {
+    EventCalendarDay,
+    EventFilterOption,
+    EventVisualFilters,
+    EventVisualItem,
+} from '@/services/events';
 
-export interface EventVisualFilters {
-    status: string | null;
-    type: string | null;
-    from: string | null;
-    to: string | null;
-    location: string | null;
-}
-
-export interface EventVisualItem {
-    id: string;
-    type: string;
-    status: string;
-    title: string;
-    description: string;
-    venue: string | null;
-    price: string | number | null;
-    attendee_count: number;
-    images: string[];
-    location: {
-        label: string;
-        slug: string | null;
-        timezone: string;
-        coordinates: {
-            latitude: number | null;
-            longitude: number | null;
-        };
-    };
-    starts_at: {
-        timestamp: number | null;
-        iso: string | null;
-        date: string | null;
-        time: string | null;
-        display: string;
-    };
-}
-
-interface EventVisualResponse {
-    data: EventVisualItem[];
-    current_page: number;
-    last_page: number;
-    total: number;
-    stats: {
-        ms: number;
-        bytes: number;
-    };
-}
-
-interface AttendancePayload {
-    name: string;
-    email: string;
-}
-
-export function useEventVisualBrowser(
-    endpoint: string,
-    initialFilters: EventVisualFilters,
-) {
+export function useEventVisualBrowser(initialFilters: EventVisualFilters) {
     const filters = reactive({
         status: initialFilters.status ?? '',
         type: initialFilters.type ?? '',
+        search: initialFilters.search ?? '',
         from: initialFilters.from ?? '',
         to: initialFilters.to ?? '',
         location: initialFilters.location ?? '',
@@ -89,41 +44,12 @@ export function useEventVisualBrowser(
         loading.value = true;
         error.value = '';
 
-        const params = new URLSearchParams({
-            page: String(page.value + 1),
-            per_page: '24',
-        });
-
-        if (filters.status) {
-            params.set('status', filters.status);
-        }
-
-        if (filters.type) {
-            params.set('type', filters.type);
-        }
-
-        if (filters.from) {
-            params.set('from', filters.from);
-        }
-
-        if (filters.to) {
-            params.set('to', filters.to);
-        }
-
-        if (filters.location) {
-            params.set('location', filters.location);
-        }
-
         try {
-            const response = await fetch(`${endpoint}?${params.toString()}`, {
-                headers: { Accept: 'application/json' },
+            const payload = await fetchEventList({
+                ...filters,
+                page: page.value + 1,
+                per_page: 24,
             });
-
-            if (!response.ok) {
-                throw new Error('Unable to load events right now.');
-            }
-
-            const payload = (await response.json()) as EventVisualResponse;
 
             rows.value.push(...payload.data);
             page.value = payload.current_page;
@@ -172,33 +98,6 @@ export function useEventVisualBrowser(
     };
 }
 
-export async function submitAttendance(
-    eventId: string,
-    payload: AttendancePayload,
-) {
-    const response = await fetch(`/events/${eventId}/attendees`, {
-        method: 'POST',
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-XSRF-TOKEN': decodeURIComponent(readCookie('XSRF-TOKEN') ?? ''),
-        },
-        body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-        throw new Error(
-            'Unable to add attendee. Please check the form and try again.',
-        );
-    }
-
-    return response.json() as Promise<{
-        created: boolean;
-        attendee_count: number;
-    }>;
-}
-
 export function badgeVariant(status: string) {
     switch (status) {
         case 'published':
@@ -210,13 +109,4 @@ export function badgeVariant(status: string) {
         default:
             return 'outline';
     }
-}
-
-function readCookie(name: string) {
-    return document.cookie
-        .split('; ')
-        .find((cookie) => cookie.startsWith(`${name}=`))
-        ?.split('=')
-        .slice(1)
-        .join('=');
 }

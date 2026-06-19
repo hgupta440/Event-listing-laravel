@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { Head } from '@inertiajs/vue3';
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    onMounted,
+    reactive,
+    ref,
+} from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import {
     Dialog,
     DialogContent,
@@ -16,10 +22,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
     badgeVariant,
+    fetchEventCalendar,
+    fetchEventList,
     submitAttendance,
-    useEventVisualBrowser,
 } from './visual';
 import type {
+    EventCalendarDay,
     EventFilterOption,
     EventVisualFilters,
     EventVisualItem,
@@ -32,50 +40,184 @@ const props = defineProps<{
     locations: EventFilterOption[];
 }>();
 
-const browser = useEventVisualBrowser('/events-visual-2/data', props.filters);
+const today = new Date();
+const selectedMonth = ref(
+    props.filters.from?.slice(0, 7) ??
+        `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`,
+);
+const filters = reactive({
+    location: props.filters.location ?? '',
+    status: props.filters.status ?? '',
+    type: props.filters.type ?? '',
+    search: props.filters.search ?? '',
+});
+const monthLabel = ref('');
+const previousMonth = ref('');
+const nextMonth = ref('');
+const days = ref<EventCalendarDay[]>([]);
+const total = ref(0);
+const loading = ref(false);
+const error = ref('');
 const selectedEvent = ref<EventVisualItem | null>(null);
+const selectedDay = ref('');
+const dayEvents = ref<EventVisualItem[]>([]);
+const dayEventsOpen = ref(false);
+const dayEventsLoading = ref(false);
+const dayEventsError = ref('');
+const dayEventsPage = ref(0);
+const dayEventsLastPage = ref<number | null>(null);
+const dayEventsTotal = ref(0);
+const dayEventsSentinel = ref<HTMLElement | null>(null);
+let dayEventsObserver: IntersectionObserver | null = null;
+const showingAttendanceForm = ref(false);
 const registering = ref(false);
 const registrationMessage = ref('');
 const registrationError = ref('');
-const sentinel = ref<HTMLElement | null>(null);
-let observer: IntersectionObserver | null = null;
 const attendeeForm = reactive({
     name: '',
     email: '',
 });
 
-const groupedEvents = computed(() => {
-    const groups = new Map<string, EventVisualItem[]>();
+const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-    for (const event of browser.rows.value) {
-        const key = event.starts_at.date ?? 'Date TBA';
-        groups.set(key, [...(groups.get(key) ?? []), event]);
+const selectedLocationLabel = computed(() => {
+    if (!filters.location) {
+        return 'All locations';
     }
 
-    return [...groups.entries()].map(([date, events]) => ({ date, events }));
+    return (
+        props.locations.find((location) => location.slug === filters.location)
+            ?.label ?? 'Selected location'
+    );
 });
 
-const visibleLocations = computed(() => {
-    const counts = new Map<string, { label: string; count: number }>();
+const busyDays = computed(() =>
+    [...days.value]
+        .filter((day) => day.count > 0)
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 5),
+);
+const selectedDayLabel = computed(() => formatCalendarDate(selectedDay.value));
 
-    for (const event of browser.rows.value) {
-        const current = counts.get(event.location.label) ?? {
-            label: event.location.label,
-            count: 0,
-        };
-        current.count += 1;
-        counts.set(event.location.label, current);
+function formatCalendarDate(value: string) {
+    const [year, month, day] = value.split('-').map(Number);
+
+    if (!year || !month || !day) {
+        return value;
     }
 
-    return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 8);
-});
+    return new Intl.DateTimeFormat('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+    }).format(new Date(year, month - 1, day));
+}
 
-function openRegistration(event: EventVisualItem) {
+async function loadCalendar() {
+    loading.value = true;
+    error.value = '';
+
+    try {
+        const payload = await fetchEventCalendar(selectedMonth.value, filters);
+
+        days.value = payload.days;
+        total.value = payload.total;
+        monthLabel.value = payload.month.label;
+        previousMonth.value = payload.month.previous;
+        nextMonth.value = payload.month.next;
+    } catch (loadError) {
+        error.value =
+            loadError instanceof Error
+                ? loadError.message
+                : 'Unable to load the calendar right now.';
+    } finally {
+        loading.value = false;
+    }
+}
+
+function goToMonth(month: string) {
+    selectedMonth.value = month;
+    loadCalendar();
+}
+
+function applyFilters() {
+    loadCalendar();
+}
+
+function openEventDetails(event: EventVisualItem) {
     selectedEvent.value = event;
+    showingAttendanceForm.value = false;
     attendeeForm.name = '';
     attendeeForm.email = '';
     registrationMessage.value = '';
     registrationError.value = '';
+}
+
+function showAttendanceForm() {
+    showingAttendanceForm.value = true;
+}
+
+async function loadDayEventsPage() {
+    if (
+        dayEventsLoading.value ||
+        (dayEventsLastPage.value !== null &&
+            dayEventsPage.value >= dayEventsLastPage.value)
+    ) {
+        return;
+    }
+
+    dayEventsLoading.value = true;
+    dayEventsError.value = '';
+
+    try {
+        const payload = await fetchEventList({
+            ...filters,
+            from: selectedDay.value,
+            to: selectedDay.value,
+            page: dayEventsPage.value + 1,
+            per_page: 50,
+        });
+
+        dayEvents.value.push(...payload.data);
+        dayEventsPage.value = payload.current_page;
+        dayEventsLastPage.value = payload.last_page;
+        dayEventsTotal.value = payload.total;
+    } catch (loadError) {
+        dayEventsError.value =
+            loadError instanceof Error
+                ? loadError.message
+                : 'Unable to load events for this day.';
+    } finally {
+        dayEventsLoading.value = false;
+    }
+}
+
+async function openDayEvents(day: EventCalendarDay) {
+    selectedDay.value = day.date;
+    dayEvents.value = [];
+    dayEventsPage.value = 0;
+    dayEventsLastPage.value = null;
+    dayEventsTotal.value = day.count;
+    dayEventsError.value = '';
+    dayEventsOpen.value = true;
+
+    await nextTick();
+
+    dayEventsObserver?.disconnect();
+    dayEventsObserver = new IntersectionObserver(
+        (entries) => {
+            if (entries[0]?.isIntersecting) {
+                loadDayEventsPage();
+            }
+        },
+        { rootMargin: '500px' },
+    );
+
+    if (dayEventsSentinel.value) {
+        dayEventsObserver.observe(dayEventsSentinel.value);
+    }
+
+    loadDayEventsPage();
 }
 
 async function registerInterest() {
@@ -94,40 +236,34 @@ async function registerInterest() {
         );
 
         if (result.created) {
-            browser.incrementAttendeeCount(selectedEvent.value.id);
+            for (const day of days.value) {
+                const event = day.events.find(
+                    (candidate) => candidate.id === selectedEvent.value?.id,
+                );
+
+                if (event) {
+                    event.attendee_count += 1;
+                    break;
+                }
+            }
         }
 
         registrationMessage.value = result.created
             ? 'Added. Watch your inbox for confirmation.'
             : 'You are already on this attendee list.';
-    } catch (error) {
+    } catch (submitError) {
         registrationError.value =
-            error instanceof Error
-                ? error.message
+            submitError instanceof Error
+                ? submitError.message
                 : 'Unable to register interest.';
     } finally {
         registering.value = false;
     }
 }
 
-onMounted(() => {
-    observer = new IntersectionObserver(
-        (entries) => {
-            if (entries[0]?.isIntersecting) {
-                browser.loadMore();
-            }
-        },
-        { rootMargin: '700px' },
-    );
+onMounted(() => loadCalendar());
 
-    if (sentinel.value) {
-        observer.observe(sentinel.value);
-    }
-
-    browser.loadMore();
-});
-
-onBeforeUnmount(() => observer?.disconnect());
+onBeforeUnmount(() => dayEventsObserver?.disconnect());
 </script>
 
 <template>
@@ -139,7 +275,6 @@ onBeforeUnmount(() => observer?.disconnect());
         <section
             class="mx-auto grid max-w-7xl gap-6 lg:h-full lg:grid-cols-[360px_1fr]"
         >
-        
             <aside class="space-y-5 lg:h-full lg:overflow-y-auto lg:pr-2">
                 <div
                     class="rounded-3xl border border-white/10 bg-white/10 p-6 shadow-2xl backdrop-blur"
@@ -147,59 +282,51 @@ onBeforeUnmount(() => observer?.disconnect());
                     <Badge
                         variant="outline"
                         class="border-cyan-300/40 bg-cyan-300/10 text-cyan-100"
-                        >Timeline view</Badge
                     >
+                        Calendar view
+                    </Badge>
                     <h1
                         class="mt-5 text-3xl font-semibold tracking-tight md:text-4xl"
                     >
-                        Plan by time, then choose the city.
+                        Explore events by month.
                     </h1>
                     <p class="mt-3 text-sm text-slate-300">
-                        A compact agenda layout for scanning upcoming events
-                        across global timezones.
+                        A full-page calendar for scanning event volume by date,
+                        filtered by location.
                     </p>
                 </div>
 
                 <div
                     class="rounded-3xl border border-white/10 bg-white/[0.04] p-5"
                 >
-                    <p class="text-sm text-slate-400">Agenda results</p>
+                    <p class="text-sm text-slate-400">Calendar results</p>
                     <h2 class="mt-1 text-2xl font-semibold">
                         {{
-                            browser.total.value === null
+                            loading
                                 ? 'Loading events'
-                                : `${browser.total.value.toLocaleString()} matching events`
+                                : `${total.toLocaleString()} matching events`
                         }}
                     </h2>
+                    <p class="mt-2 text-sm text-slate-400">
+                        {{ selectedLocationLabel }}
+                    </p>
                 </div>
 
                 <form
                     class="space-y-4 rounded-3xl border border-white/10 bg-slate-900 p-5"
-                    @submit.prevent="browser.applyFilters"
+                    @submit.prevent="applyFilters"
                 >
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="space-y-1.5">
-                            <Label for="visual-two-from" class="text-slate-200"
-                                >From</Label
-                            >
-                            <Input
-                                id="visual-two-from"
-                                v-model="browser.filters.from"
-                                type="date"
-                                class="bg-slate-950 text-slate-50"
-                            />
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label for="visual-two-to" class="text-slate-200"
-                                >To</Label
-                            >
-                            <Input
-                                id="visual-two-to"
-                                v-model="browser.filters.to"
-                                type="date"
-                                class="bg-slate-950 text-slate-50"
-                            />
-                        </div>
+                    <div class="space-y-1.5">
+                        <Label for="visual-two-search" class="text-slate-200"
+                            >Event name</Label
+                        >
+                        <Input
+                            id="visual-two-search"
+                            v-model="filters.search"
+                            type="search"
+                            placeholder="Search event name"
+                            class="bg-slate-950 text-slate-50"
+                        />
                     </div>
 
                     <div class="space-y-1.5">
@@ -208,7 +335,7 @@ onBeforeUnmount(() => observer?.disconnect());
                         >
                         <select
                             id="visual-two-location"
-                            v-model="browser.filters.location"
+                            v-model="filters.location"
                             class="h-9 w-full rounded-md border border-white/15 bg-slate-950 px-3 text-sm text-slate-50"
                         >
                             <option value="">Anywhere</option>
@@ -231,7 +358,7 @@ onBeforeUnmount(() => observer?.disconnect());
                             >
                             <select
                                 id="visual-two-status"
-                                v-model="browser.filters.status"
+                                v-model="filters.status"
                                 class="h-9 w-full rounded-md border border-white/15 bg-slate-950 px-3 text-sm text-slate-50"
                             >
                                 <option value="">All</option>
@@ -250,7 +377,7 @@ onBeforeUnmount(() => observer?.disconnect());
                             >
                             <select
                                 id="visual-two-type"
-                                v-model="browser.filters.type"
+                                v-model="filters.type"
                                 class="h-9 w-full rounded-md border border-white/15 bg-slate-950 px-3 text-sm text-slate-50"
                             >
                                 <option value="">All</option>
@@ -268,191 +395,232 @@ onBeforeUnmount(() => observer?.disconnect());
                     <Button
                         type="submit"
                         class="w-full bg-cyan-300 text-slate-950 hover:bg-cyan-200"
-                        >Refresh agenda</Button
                     >
+                        Update calendar
+                    </Button>
                 </form>
 
                 <div
                     class="rounded-3xl border border-white/10 bg-slate-900 p-5"
                 >
                     <p class="text-sm font-medium text-slate-200">
-                        Active locations
+                        Busiest days
                     </p>
                     <div class="mt-4 space-y-3">
                         <div
-                            v-for="location in visibleLocations"
-                            :key="location.label"
+                            v-for="day in busyDays"
+                            :key="day.date"
                             class="flex items-center justify-between text-sm"
                         >
-                            <span class="text-slate-300">{{
-                                location.label
-                            }}</span>
+                            <span class="text-slate-300">
+                                {{ formatCalendarDate(day.date) }}
+                            </span>
                             <span
                                 class="rounded-full bg-white/10 px-2 py-0.5 text-xs text-cyan-100"
-                                >{{ location.count }}</span
                             >
+                                {{ day.count.toLocaleString() }}
+                            </span>
                         </div>
                         <p
-                            v-if="visibleLocations.length === 0"
+                            v-if="busyDays.length === 0"
                             class="text-sm text-slate-500"
                         >
-                            Load events to see city clusters.
+                            No events in this calendar range.
                         </p>
                     </div>
                 </div>
             </aside>
 
-            <main class="space-y-6 lg:h-full lg:overflow-y-auto lg:pr-3">
-                <p
-                    v-if="browser.error.value"
-                    class="rounded-lg border border-red-400/40 bg-red-500/10 p-3 text-sm text-red-200"
+            <main class="space-y-4 lg:h-full lg:overflow-y-auto lg:pr-3">
+                <div
+                    class="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-white/10 bg-slate-900 p-4"
                 >
-                    {{ browser.error.value }}
-                </p>
-
-                <div class="space-y-8">
-                    <section
-                        v-for="group in groupedEvents"
-                        :key="group.date"
-                        class="relative"
+                    <Button
+                        type="button"
+                        variant="outline"
+                        class="border-white/20 bg-transparent text-slate-50 hover:bg-white/10"
+                        @click="goToMonth(previousMonth)"
                     >
-                        <div
-                            class="sticky top-0 z-10 mb-4 border-b border-white/10 bg-slate-950/95 py-3 backdrop-blur"
-                        >
-                            <h3 class="text-lg font-semibold text-cyan-100">
-                                All Events
-                            </h3>
-                        </div>
-
-                        <div class="relative space-y-4">
-                            
-                            <Card
-                                v-for="event in group.events"
-                                :key="event.id"
-                                class="relative  overflow-hidden border-white/10 bg-slate-900 py-0 text-slate-50 shadow-xl transition duration-300 hover:translate-x-1 hover:border-cyan-300/40"
-                            >
-                                <span
-                                    class="absolute top-6 -left-[1.55rem] h-3 w-3 rounded-full bg-cyan-300 shadow-[0_0_20px_rgba(103,232,249,0.9)]"
-                                ></span>
-                                <CardContent
-                                    class="grid gap-0 p-0 md:grid-cols-[220px_1fr]"
-                                >
-                                    <img
-                                        :src="event.images[0]"
-                                        :alt="event.title"
-                                        class="h-52 w-full object-cover md:h-full"
-                                        loading="lazy"
-                                    />
-                                    <div class="space-y-4 p-5">
-                                        <div class="flex flex-wrap gap-2">
-                                            <Badge
-                                                :variant="
-                                                    badgeVariant(event.status)
-                                                "
-                                                >{{ event.status }}</Badge
-                                            >
-                                            <Badge
-                                                variant="outline"
-                                                class="border-white/20 text-slate-100"
-                                                >{{ event.type }}</Badge
-                                            >
-                                        </div>
-
-                                        <div class="space-y-2">
-                                            <h4 class="text-2xl font-semibold">
-                                                {{ event.title }}
-                                            </h4>
-                                            <p
-                                                class="line-clamp-2 text-sm text-slate-300"
-                                            >
-                                                {{ event.description }}
-                                            </p>
-                                        </div>
-
-                                        <div
-                                            class="grid gap-3 text-sm md:grid-cols-3"
-                                        >
-                                            <div>
-                                                <p class="text-slate-500">
-                                                    Local time
-                                                </p>
-                                                <p
-                                                    class="font-medium text-slate-100"
-                                                >
-                                                    {{
-                                                        event.starts_at.time ??
-                                                        event.starts_at.display
-                                                    }}
-                                                </p>
-                                            </div>
-                                            <div>
-                                                <p class="text-slate-500">
-                                                    Location
-                                                </p>
-                                                <p
-                                                    class="font-medium text-slate-100"
-                                                >
-                                                    {{ event.location.label }}
-                                                </p>
-                                            </div>
-                                            <div>
-                                                <p class="text-slate-500">
-                                                    Attendees
-                                                </p>
-                                                <p
-                                                    class="font-medium text-slate-100"
-                                                >
-                                                    {{ event.attendee_count }}
-                                                    interested
-                                                </p>
-                                            </div>
-                                        </div>
-
-                                        <div
-                                            class="flex flex-wrap items-center justify-between gap-3"
-                                        >
-                                            <p class="text-xs text-slate-500">
-                                                {{ event.venue ?? 'Venue TBA' }}
-                                            </p>
-                                            <Button
-                                                type="button"
-                                                class="bg-cyan-300 text-slate-950 hover:bg-cyan-200"
-                                                @click="openRegistration(event)"
-                                            >
-                                                Attend
-                                            </Button>
-                                        </div>
-                                    </div>
-                                </CardContent>
-                            </Card>
-                        </div>
-                    </section>
+                        Previous
+                    </Button>
+                    <div class="text-center">
+                        <h2 class="text-3xl font-semibold">
+                            {{ monthLabel || selectedMonth }}
+                        </h2>
+                    </div>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        class="border-white/20 bg-transparent text-slate-50 hover:bg-white/10"
+                        @click="goToMonth(nextMonth)"
+                    >
+                        Next
+                    </Button>
                 </div>
 
-                <div class="flex justify-center py-6">
+                <p
+                    v-if="error"
+                    class="rounded-lg border border-red-400/40 bg-red-500/10 p-3 text-sm text-red-200"
+                >
+                    {{ error }}
+                </p>
+
+                <div
+                    class="grid grid-cols-7 overflow-hidden rounded-3xl border border-white/10 bg-slate-900"
+                >
                     <div
-                        ref="sentinel"
-                        class="h-8 w-full"
-                        aria-hidden="true"
-                    ></div>
-                    <p
-                        v-if="browser.loading.value"
-                        class="text-sm text-slate-500"
+                        v-for="weekday in weekdays"
+                        :key="weekday"
+                        class="border-b border-white/10 bg-white/[0.04] p-3 text-center text-xs font-medium tracking-wide text-slate-400 uppercase"
                     >
-                        Loading more agenda items...
-                    </p>
-                    <p
-                        v-else-if="
-                            browser.hasLoadedOnce.value &&
-                            !browser.hasMore.value
-                        "
-                        class="text-sm text-slate-500"
+                        {{ weekday }}
+                    </div>
+
+                    <div
+                        v-for="day in days"
+                        :key="day.date"
+                        class="min-h-36 border-r border-b border-white/10 p-3 last:border-r-0"
+                        :class="[
+                            day.in_month
+                                ? 'bg-slate-950'
+                                : 'bg-slate-900/60 text-slate-500',
+                            day.is_today
+                                ? 'ring-1 ring-cyan-300 ring-inset'
+                                : '',
+                        ]"
                     >
-                        No more agenda items for this filter.
-                    </p>
+                        <div class="flex items-center justify-between gap-2">
+                            <span
+                                class="flex size-8 items-center justify-center rounded-full text-sm font-semibold"
+                                :class="
+                                    day.is_today
+                                        ? 'bg-cyan-300 text-slate-950'
+                                        : 'bg-white/5 text-slate-200'
+                                "
+                            >
+                                {{ day.day_number }}
+                            </span>
+                            <span
+                                v-if="day.count > 0"
+                                class="rounded-full bg-cyan-300/10 px-2 py-0.5 text-xs font-medium text-cyan-100"
+                            >
+                                {{ day.count.toLocaleString() }}
+                            </span>
+                        </div>
+
+                        <div class="mt-3 space-y-2">
+                            <button
+                                v-for="event in day.events"
+                                :key="event.id"
+                                type="button"
+                                class="w-full rounded-lg border border-white/10 bg-white/[0.04] p-2 text-left text-xs transition hover:border-cyan-300/40 hover:bg-cyan-300/10"
+                                @click="openEventDetails(event)"
+                            >
+                                <span
+                                    class="block truncate font-medium text-slate-100"
+                                >
+                                    {{ event.title }}
+                                </span>
+                                <span
+                                    class="mt-1 block truncate text-slate-400"
+                                >
+                                    {{ event.location.label }} ·
+                                    {{
+                                        event.starts_at.time ??
+                                        event.starts_at.display
+                                    }}
+                                </span>
+                            </button>
+                            <button
+                                v-if="day.count > day.events.length"
+                                type="button"
+                                class="text-left text-xs font-medium text-cyan-100 hover:underline"
+                                @click="openDayEvents(day)"
+                            >
+                                +{{
+                                    (
+                                        day.count - day.events.length
+                                    ).toLocaleString()
+                                }}
+                                more
+                            </button>
+                        </div>
+                    </div>
                 </div>
             </main>
         </section>
+
+        <Dialog v-model:open="dayEventsOpen">
+            <DialogContent class="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
+                <DialogHeader>
+                    <DialogTitle>Events on {{ selectedDayLabel }}</DialogTitle>
+                </DialogHeader>
+
+                <p
+                    v-if="dayEventsError"
+                    class="rounded-md bg-destructive/10 p-3 text-sm text-destructive"
+                >
+                    {{ dayEventsError }}
+                </p>
+
+                <div class="grid gap-3">
+                    <button
+                        v-for="event in dayEvents"
+                        :key="event.id"
+                        type="button"
+                        class="grid gap-3 rounded-xl border p-3 text-left transition hover:border-primary/50 hover:bg-muted sm:grid-cols-[120px_1fr]"
+                        @click="
+                            dayEventsOpen = false;
+                            openEventDetails(event);
+                        "
+                    >
+                        <img
+                            :src="event.images[0]"
+                            :alt="event.title"
+                            class="h-24 w-full rounded-lg object-cover"
+                        />
+                        <span class="space-y-2">
+                            <span class="block text-base font-semibold">
+                                {{ event.title }}
+                            </span>
+                            <span
+                                class="line-clamp-2 block text-sm text-muted-foreground"
+                            >
+                                {{ event.description }}
+                            </span>
+                            <span
+                                class="block text-xs font-medium text-muted-foreground"
+                            >
+                                {{ event.starts_at.display }} ·
+                                {{ event.location.label }}
+                            </span>
+                        </span>
+                    </button>
+
+                    <div
+                        ref="dayEventsSentinel"
+                        class="h-8 w-full"
+                        aria-hidden="true"
+                    ></div>
+
+                    <p
+                        v-if="dayEventsLoading"
+                        class="text-center text-sm text-muted-foreground"
+                    >
+                        Loading more events...
+                    </p>
+                    <p
+                        v-else-if="
+                            dayEventsLastPage !== null &&
+                            dayEventsPage >= dayEventsLastPage
+                        "
+                        class="text-center text-sm text-muted-foreground"
+                    >
+                        No more events for this day.
+                    </p>
+                </div>
+            </DialogContent>
+        </Dialog>
 
         <Dialog
             :open="selectedEvent !== null"
@@ -460,14 +628,94 @@ onBeforeUnmount(() => observer?.disconnect());
         >
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Attend this event</DialogTitle>
+                    <DialogTitle>
+                        {{ selectedEvent?.title ?? 'Event details' }}
+                    </DialogTitle>
                     <DialogDescription v-if="selectedEvent">
-                        Add yourself to {{ selectedEvent.title }} and receive a
-                        confirmation email.
+                        {{ selectedEvent.starts_at.display }} ·
+                        {{ selectedEvent.location.label }}
                     </DialogDescription>
                 </DialogHeader>
 
-                <form class="space-y-4" @submit.prevent="registerInterest">
+                <div
+                    v-if="registrationMessage"
+                    class="flex flex-col items-center gap-3 rounded-xl bg-primary/10 p-6 text-center"
+                >
+                    <span
+                        class="flex size-12 items-center justify-center rounded-full bg-primary text-xl font-semibold text-primary-foreground"
+                        aria-hidden="true"
+                    >
+                        ✓
+                    </span>
+                    <p class="text-base font-medium text-primary">
+                        {{ registrationMessage }}
+                    </p>
+                </div>
+
+                <div
+                    v-else-if="selectedEvent && !showingAttendanceForm"
+                    class="space-y-5"
+                >
+                    <div class="overflow-hidden rounded-xl border bg-muted">
+                        <img
+                            :src="selectedEvent.images[0]"
+                            :alt="selectedEvent.title"
+                            class="h-56 w-full object-cover"
+                        />
+                    </div>
+
+                    <div class="flex flex-wrap gap-2">
+                        <Badge :variant="badgeVariant(selectedEvent.status)">
+                            {{ selectedEvent.status }}
+                        </Badge>
+                        <Badge variant="outline">{{
+                            selectedEvent.type
+                        }}</Badge>
+                    </div>
+
+                    <p class="text-sm text-muted-foreground">
+                        {{ selectedEvent.description }}
+                    </p>
+
+                    <div class="grid gap-3 text-sm">
+                        <div class="flex justify-between gap-3">
+                            <span class="text-muted-foreground">Venue</span>
+                            <span class="text-right font-medium">
+                                {{ selectedEvent.venue ?? 'Venue TBA' }}
+                            </span>
+                        </div>
+                        <div class="flex justify-between gap-3">
+                            <span class="text-muted-foreground">Location</span>
+                            <span class="text-right font-medium">
+                                {{ selectedEvent.location.label }}
+                            </span>
+                        </div>
+                        <div class="flex justify-between gap-3">
+                            <span class="text-muted-foreground">Time</span>
+                            <span class="text-right font-medium">
+                                {{ selectedEvent.starts_at.display }}
+                            </span>
+                        </div>
+                        <div class="flex justify-between gap-3">
+                            <span class="text-muted-foreground">Attendees</span>
+                            <span class="text-right font-medium">
+                                {{ selectedEvent.attendee_count }} interested
+                            </span>
+                        </div>
+                    </div>
+
+                    <DialogFooter>
+                        <Button type="button" @click="showAttendanceForm">
+                            Add me to the list
+                        </Button>
+                    </DialogFooter>
+                </div>
+
+                <form
+                    v-else
+                    class="space-y-4"
+                    @submit.prevent="registerInterest"
+                >
                     <div class="space-y-1.5">
                         <Label for="visual-two-name">Name</Label>
                         <Input
@@ -488,21 +736,17 @@ onBeforeUnmount(() => observer?.disconnect());
                         />
                     </div>
                     <p
-                        v-if="registrationMessage"
-                        class="rounded-md bg-primary/10 p-3 text-sm text-primary"
-                    >
-                        {{ registrationMessage }}
-                    </p>
-                    <p
                         v-if="registrationError"
                         class="rounded-md bg-destructive/10 p-3 text-sm text-destructive"
                     >
                         {{ registrationError }}
                     </p>
                     <DialogFooter>
-                        <Button type="submit" :disabled="registering">{{
-                            registering ? 'Adding...' : 'Confirm attendance'
-                        }}</Button>
+                        <Button type="submit" :disabled="registering">
+                            {{
+                                registering ? 'Adding...' : 'Confirm attendance'
+                            }}
+                        </Button>
                     </DialogFooter>
                 </form>
             </DialogContent>

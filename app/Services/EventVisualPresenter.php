@@ -23,19 +23,27 @@ class EventVisualPresenter
     {
         $payload = $event->payload ?? [];
         $location = $this->locations->resolve($event->latitude, $event->longitude);
-        $startsAt = $event->created_time
-            ? Carbon::createFromTimestampUTC((int) $event->created_time)->setTimezone($location['timezone'])
+        $startsAtTimestamp = $this->startsAtTimestamp($payload, $event);
+        $startsAt = $startsAtTimestamp
+            ? Carbon::createFromTimestampUTC($startsAtTimestamp)->setTimezone($location['timezone'])
             : null;
 
         return [
             'id' => $event->id,
             'type' => $event->type,
             'status' => $event->status,
+            'created_time' => $event->created_time,
+            'user' => $event->relationLoaded('user') && $event->user
+                ? [
+                    'id' => $event->user->id,
+                    'name' => $event->user->name,
+                ]
+                : null,
             'title' => data_get($payload, 'name', Str::headline($event->type).' Event'),
             'description' => data_get($payload, 'description', 'A live event with details coming soon.'),
             'location' => $location,
             'starts_at' => [
-                'timestamp' => $event->created_time,
+                'timestamp' => $startsAtTimestamp,
                 'iso' => $startsAt?->toIso8601String(),
                 'date' => $startsAt?->format('M j, Y'),
                 'time' => $startsAt?->format('g:i A T'),
@@ -46,6 +54,16 @@ class EventVisualPresenter
             'price' => data_get($payload, 'pricing.min_price'),
             'venue' => data_get($payload, 'venue.name'),
         ];
+    }
+
+    private function startsAtTimestamp(array $payload, Event $event): ?int
+    {
+        $timestamp = data_get($payload, 'start_at.timestamp')
+            ?? data_get($payload, 'starts_at.timestamp')
+            ?? data_get($payload, 'schedule.starts_at')
+            ?? $event->created_time;
+
+        return is_numeric($timestamp) ? (int) $timestamp : null;
     }
 
     /**
